@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>今日の祈り</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+        }
+        .card-enter-animation {
+            animation: fadeIn 1s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        #confirm-modal {
+            transition: opacity 0.3s ease;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <div id="app" class="w-full max-w-md mx-auto">
+        <div class="card-enter-animation bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg p-6 md:p-8 text-center text-gray-800">
+            <p id="current-date" class="text-sm text-gray-500 mb-2"></p>
+            <h1 class="text-3xl font-bold text-gray-900 mb-1">今日の祈り</h1>
+            <p id="cycle-day" class="text-gray-600 mb-6 font-medium"></p>
+            <hr class="border-gray-300 my-4">
+            <div id="prayer-list-container" class="space-y-3 text-left">
+                <p class="text-center text-gray-500">まだ誰もリストにいません。<br>下の欄から追加してください。</p>
+            </div>
+        </div>
+
+        <div class="card-enter-animation mt-6 bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg p-6">
+            <h2 class="text-xl font-bold text-gray-800 mb-4 text-center">祈る人を追加する (保存されます)</h2>
+            <form id="add-form" class="flex flex-col sm:flex-row gap-3">
+                <input type="text" id="new-name-input" placeholder="名前を入力" class="flex-grow p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-400 focus:outline-none transition" required>
+                <button type="submit" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-6 rounded-lg transition shadow-md hover:shadow-lg active:scale-95">
+                    追加
+                </button>
+            </form>
+            <div class="mt-4 text-center">
+                 <button id="reset-button" class="text-sm text-gray-500 hover:text-red-600 hover:underline">
+                    リストをリセット
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="confirm-modal" class="fixed inset-0 bg-gray-800 bg-opacity-50 h-full w-full flex items-center justify-center p-4" style="display: none;">
+        <div class="relative mx-auto p-6 border w-full max-w-sm shadow-lg rounded-2xl bg-white text-center card-enter-animation">
+            <h3 class="text-lg leading-6 font-bold text-gray-900">確認</h3>
+            <div class="mt-2 py-3">
+                <p class="text-sm text-gray-600">本当に追加した名前をすべてリセットしますか？<br>（保存されたデータが消去されます）</p>
+            </div>
+            <div class="flex justify-center gap-4 mt-4">
+                <button id="confirm-cancel" class="px-4 py-2 bg-gray-200 text-gray-900 font-medium rounded-lg w-28 hover:bg-gray-300 transition">いいえ</button>
+                <button id="confirm-ok" class="px-4 py-2 bg-red-500 text-white font-medium rounded-lg w-28 hover:bg-red-600 transition">はい、リセット</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- DATA ---
+            let prayerData;
+            const STORAGE_KEY = 'prayerAppList'; // ★ 変更点：保存用のキーを定義
+            
+            // デフォルトの祈祷リストデータ (空の状態)
+            const defaultPrayerData = [
+                { day: 1, names: [] }, { day: 2, names: [] },
+                { day: 3, names: [] }, { day: 4, names: [] },
+                { day: 5, names: [] }, { day: 6, names: [] },
+                { day: 7, names: [] }, { day: 8, names: [] },
+                { day: 9, names: [] }, { day: 10, names: [] },
+                { day: 11, names: [] }, { day: 12, names: [] },
+                { day: 13, names: [] }, { day: 14, names: [] }
+            ];
+
+            // --- DOM ELEMENTS ---
+            const dateElement = document.getElementById('current-date');
+            const cycleDayElement = document.getElementById('cycle-day');
+            const listContainer = document.getElementById('prayer-list-container');
+            const addForm = document.getElementById('add-form');
+            const nameInput = document.getElementById('new-name-input');
+            const resetButton = document.getElementById('reset-button');
+            const confirmModal = document.getElementById('confirm-modal');
+            const confirmOkButton = document.getElementById('confirm-ok');
+            const confirmCancelButton = document.getElementById('confirm-cancel');
+
+            // --- FUNCTIONS ---
+
+            // ★ 変更点：データをlocalStorageに保存する関数
+            function saveData() {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(prayerData));
+            }
+
+            // ★ 変更点：localStorageからデータを読み込む関数
+            function loadData() {
+                const savedData = localStorage.getItem(STORAGE_KEY);
+                if (savedData) {
+                    prayerData = JSON.parse(savedData);
+                } else {
+                    // 保存されたデータがない場合、デフォルトの空データを使う
+                    prayerData = JSON.parse(JSON.stringify(defaultPrayerData));
+                }
+            }
+
+            // 今日のリストを描画 (この関数の中身は変更なし)
+            function renderTodaysList() {
+                const today = new Date();
+                const startDate = new Date('2024-01-01');
+                const todayUTC = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+                const startUTC = Date.UTC(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+                
+                const dayDifference = Math.floor((todayUTC - startUTC) / (1000 * 60 * 60 * 24));
+                const cycleIndex = dayDifference >= 0 ? dayDifference % 14 : (14 + (dayDifference % 14)) % 14;
+                
+                // prayerDataはloadData()によって既に設定されている
+                const todaysPrayer = prayerData[cycleIndex];
+
+                const options = { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' };
+                dateElement.textContent = new Intl.DateTimeFormat('ja-JP-u-ca-japanese', options).format(today);
+                cycleDayElement.textContent = `サイクル ${todaysPrayer.day} / 14 日目`;
+                
+                listContainer.innerHTML = '';
+
+                if (todaysPrayer.names.length === 0) {
+                     listContainer.innerHTML = '<p class="text-center text-gray-500">まだ誰もリストにいません。<br>下の欄から追加してください。</p>';
+                } else {
+                    todaysPrayer.names.forEach(name => {
+                        const div = document.createElement('div');
+                        div.className = 'flex items-center bg-white/60 p-3 rounded-lg shadow-sm';
+                        const svgIcon = `<svg class="w-5 h-5 text-blue-400 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>`;
+                        div.innerHTML = `${svgIcon} <span class="text-lg">${name}</span>`;
+                        listContainer.appendChild(div);
+                    });
+                }
+            }
+
+            // 新しい名前を追加
+            function addName(name) {
+                if (!name) return;
+
+                // 最も人数の少ない日を探して追加し、リストのバランスを保つ
+                let shortestDay = prayerData.reduce((prev, current) => {
+                    return prev.names.length <= current.names.length ? prev : current;
+                });
+                shortestDay.names.push(name);
+
+                saveData(); // ★ 変更点：データを保存する
+                renderTodaysList();
+                nameInput.value = '';
+                nameInput.focus();
+            }
+            
+            // --- EVENT LISTENERS ---
+
+            addForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                addName(nameInput.value.trim());
+            });
+
+            resetButton.addEventListener('click', () => {
+                confirmModal.style.display = 'flex';
+            });
+
+            // ★ 変更点：リセット時に保存したデータを削除する
+            confirmOkButton.addEventListener('click', () => {
+                localStorage.removeItem(STORAGE_KEY); // 保存されたデータを削除
+                location.reload(); // ページをリロードして初期状態に戻す
+            });
+
+            confirmCancelButton.addEventListener('click', () => {
+                confirmModal.style.display = 'none';
+            });
+
+            // --- INITIALIZATION ---
+            // ★ 変更点：起動時にまずデータをロードする
+            loadData();
+            // その後、ロードしたデータでリストを描画する
+            renderTodaysList();
+        });
+    </script>
+</body>
+</html>
